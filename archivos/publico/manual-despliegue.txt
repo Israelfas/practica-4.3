@@ -1,0 +1,2 @@
+Manual de despliegue - IS-803, práctica 4.3
+Archivo servido por el nodo "archivos" a través del proxy NGINX.

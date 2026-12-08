@@ -1,0 +1,72 @@
+# Arquitectura de cinco nodos de la práctica 4.3:
+#   cliente -> proxy (NGINX) -> backend (Laravel) -> db (PostgreSQL)
+#                            -> archivos (servidor de archivos)
+#
+# Las credenciales NO están aquí: llegan desde .env.compose, que no se sube al
+# repositorio. La plantilla es .env.compose.example.
+
+services:
+  cliente:
+    # Nodo que hace de usuario. Solo está en la red pública, igual que un
+    # equipo de fuera: únicamente puede hablar con el proxy.
+    image: nginx:1.27-alpine
+    command: ["sleep", "infinity"]
+    networks: [red_publica]
+
+  proxy:
+    # Punto de entrada único. Es el único servicio con un puerto publicado.
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx/proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [backend, archivos]
+    networks: [red_publica, red_interna]
+
+  backend:
+    build: .
+    env_file: .env.compose
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "false"
+      APP_INSTANCIA: backend
+      LOG_CHANNEL: stderr
+      SESSION_DRIVER: array
+      CACHE_STORE: array
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [red_interna, red_datos]
+
+  db:
+    # Sin "ports": el 5432 no se publica en el anfitrión y solo el backend,
+    # que comparte red_datos, puede conectarse.
+    image: postgres:16-alpine
+    env_file: .env.compose
+    volumes:
+      - datos_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+    networks: [red_datos]
+
+  archivos:
+    # Servidor de archivos estáticos, de solo lectura, detrás del proxy.
+    image: nginx:1.27-alpine
+    volumes:
+      - ./archivos/publico:/usr/share/nginx/html:ro
+    networks: [red_interna]
+
+networks:
+  red_publica: {}
+  red_interna:
+    internal: true
+  red_datos:
+    internal: true
+
+volumes:
+  datos_pg: {}
